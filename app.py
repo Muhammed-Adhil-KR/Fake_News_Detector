@@ -13,51 +13,64 @@ st.set_page_config(
 # ---------------------------------------
 # Sidebar
 # ---------------------------------------
-st.sidebar.title("⚙️ Settings")
-show_confidence_bar = st.sidebar.checkbox("Show Confidence Bar", value=True)
-show_raw_output = st.sidebar.checkbox("Show Raw Output (Debug)")
+st.sidebar.title("⚙️ Application Settings")
+
+enable_summary = st.sidebar.checkbox(
+    "Enable AI Summarization (Long Text Only)",
+    value=True
+)
 
 st.sidebar.markdown("---")
 st.sidebar.info(
-    "This application helps students verify online news "
-    "and avoid misinformation."
+    "This AI-powered system helps students "
+    "identify fake news and avoid misinformation."
+)
+
+st.sidebar.warning(
+    "⚠️ AI predictions may not be 100% accurate. "
+    "Always verify critical information."
 )
 
 # ---------------------------------------
-# Load Fake News Model (cached)
+# Load Fake News Model
 # ---------------------------------------
 @st.cache_resource
-def load_model():
-    try:
-        hf_token = st.secrets.get("HUGGINGFACE_TOKEN", None)
-        model_name = "hamzab/roberta-fake-news-classification"
+def load_fake_news_model():
+    hf_token = st.secrets.get("HUGGINGFACE_TOKEN", None)
+    model_name = "hamzab/roberta-fake-news-classification"
 
-        classifier = pipeline(
-            "text-classification",
-            model=model_name,
-            token=hf_token,
-            device=0 if torch.cuda.is_available() else -1
-        )
-        return classifier, None
-    except Exception as e:
-        return None, str(e)
+    classifier = pipeline(
+        "text-classification",
+        model=model_name,
+        token=hf_token,
+        device=0 if torch.cuda.is_available() else -1
+    )
+    return classifier
+
+# ---------------------------------------
+# Load Summarization Model
+# ---------------------------------------
+@st.cache_resource
+def load_summarizer():
+    return pipeline(
+        "summarization",
+        model="facebook/bart-large-cnn",
+        device=0 if torch.cuda.is_available() else -1
+    )
 
 # ---------------------------------------
 # Main UI
 # ---------------------------------------
 st.title("📰 Fake News Detector for Students")
 st.write(
-    "Analyze online news articles using **AI & NLP** to detect "
-    "fake or misleading information."
+    "Analyze news articles using **Artificial Intelligence and NLP** "
+    "to assess credibility and prevent the spread of misinformation."
 )
 
-# Load model
-with st.spinner("Loading AI model..."):
-    classifier, error = load_model()
-
-if error:
-    st.error(f"Model Loading Error: {error}")
-    st.stop()
+# Load models
+with st.spinner("Loading AI models..."):
+    classifier = load_fake_news_model()
+    summarizer = load_summarizer()
 
 # ---------------------------------------
 # Input
@@ -72,7 +85,7 @@ word_count = len(news_text.split())
 st.caption(f"📝 Word Count: {word_count}")
 
 # ---------------------------------------
-# Prediction
+# Analyze
 # ---------------------------------------
 if st.button("🔍 Analyze News"):
     if not news_text.strip():
@@ -86,9 +99,11 @@ if st.button("🔍 Analyze News"):
             result = classifier(news_text)[0]
 
         raw_label = result["label"].upper()
-        confidence = result["score"]
+        confidence = float(result["score"])
 
-        # ✅ Robust label normalization
+        # ---------------------------------------
+        # Label Normalization
+        # ---------------------------------------
         LABEL_MAP = {
             "FAKE": "FAKE",
             "FALSE": "FAKE",
@@ -101,27 +116,71 @@ if st.button("🔍 Analyze News"):
         final_label = LABEL_MAP.get(raw_label, "REAL")
 
         # ---------------------------------------
+        # Credibility Assessment
+        # ---------------------------------------
+        if confidence >= 0.85:
+            credibility = "High"
+        elif confidence >= 0.65:
+            credibility = "Medium"
+        else:
+            credibility = "Low"
+
+        # ---------------------------------------
         # Results
         # ---------------------------------------
         st.subheader("📊 Analysis Result")
 
         if final_label == "FAKE":
             st.error("❌ This news appears to be **FAKE**")
+            st.warning("🚨 Do NOT share this content. It may cause misinformation.")
         else:
             st.success("✅ This news appears to be **REAL**")
 
         st.write(f"**Confidence Score:** `{confidence:.2f}`")
+        st.write(f"**Credibility Level:** `{credibility}`")
 
-        if show_confidence_bar:
-            st.progress(confidence)
+        st.progress(confidence)
 
-        if show_raw_output:
-            st.subheader("🛠 Raw Model Output")
-            st.json(result)
+        # ---------------------------------------
+        # Explainable AI
+        # ---------------------------------------
+        st.subheader("🔍 Why this prediction?")
+        st.write(
+            "The AI model evaluates linguistic patterns, tone, and semantic "
+            "consistency commonly found in real and fake news articles."
+        )
 
+        # ---------------------------------------
+        # AI Summarization
+        # ---------------------------------------
+        if enable_summary:
+            st.subheader("🧠 AI-Generated Summary")
+
+            if word_count > 15:
+                with st.spinner("Generating summary..."):
+                    summary = summarizer(
+                        news_text,
+                        max_length=120,
+                        min_length=40,
+                        do_sample=False
+                    )[0]["summary_text"]
+
+                if final_label == "FAKE":
+                    st.warning(
+                        "⚠️ This summary is generated from content classified as FAKE "
+                        "and is provided only for awareness."
+                    )
+
+                st.write(summary)
+            else:
+                st.info("Text is too short for summarization.")
+
+        # ---------------------------------------
+        # Educational Note
+        # ---------------------------------------
         st.info(
-            "⚠️ This tool provides AI-based predictions and should be "
-            "used only as an assistance tool."
+            "⚠️ This system is intended for educational purposes only. "
+            "Always cross-check information from trusted sources."
         )
 
 # ---------------------------------------
